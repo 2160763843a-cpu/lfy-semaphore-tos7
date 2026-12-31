@@ -1,0 +1,56 @@
+version: "3.8"
+
+services:
+  lfy-semaphore:
+    image: semaphoreui/semaphore:v2.20.26
+    container_name: lfy-semaphore
+    restart: unless-stopped
+    user: "1001:1001"
+    entrypoint:
+      - /sbin/tini
+      - --
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        if [ ! -f /var/lib/semaphore/config/config.json ]; then
+          mkdir -p /var/lib/semaphore/config
+          if [ -z "$${SEMAPHORE_ADMIN_PASSWORD:-}" ] && [ -z "$${SEMAPHORE_ADMIN_PASSWORD_FILE:-}" ]; then
+            PASS_FILE="/var/lib/semaphore/.initial-admin-password"
+            if [ ! -s "$$PASS_FILE" ]; then
+              TMP_FILE="$$PASS_FILE.tmp.$$$$"
+              python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$$TMP_FILE"
+              chmod 600 "$$TMP_FILE"
+              mv -f "$$TMP_FILE" "$$PASS_FILE"
+            fi
+            export SEMAPHORE_ADMIN_PASSWORD_FILE="$$PASS_FILE"
+          fi
+        fi
+        exec /usr/local/bin/server-wrapper
+    ports:
+      - "18083:3000"
+    volumes:
+      - ./data:/var/lib/semaphore
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SEMAPHORE_SCHEDULE_TIMEZONE=${TZ:-Asia/Shanghai}
+      - SEMAPHORE_DB_DIALECT=sqlite
+      - SEMAPHORE_DB_PATH=/var/lib/semaphore
+      - SEMAPHORE_CONFIG_PATH=/var/lib/semaphore/config
+      - SEMAPHORE_TMP_PATH=/tmp/semaphore
+      - SEMAPHORE_INTERFACE=0.0.0.0
+      - SEMAPHORE_PORT=3000
+      - SEMAPHORE_ADMIN=admin
+      - SEMAPHORE_ADMIN_NAME=Semaphore Admin
+      - SEMAPHORE_ADMIN_EMAIL=admin@semaphore.local
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/ping | grep -q '^pong$$'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18083
+    protocol: http
